@@ -1,0 +1,10 @@
+# Cloudflare Pages project: serves the built app (dist/) and the /api/* Pages
+# Function, which forwards to the geo-cup-api Worker (worker/wrangler.jsonc).
+# Deploy the Worker first: `npm run deploy`.
+name = "geo-cup"
+pages_build_output_dir = "./dist"
+compatibility_date = "2026-11-20"
+
+[[services]]
+binding = "API"
+service = "geo-cup-api"

@@ -1,0 +1,16 @@
+// API Worker: hosts the TournamentDO Durable Object (one per tournament).
+// It has no public URL of its own; the Pages project reaches it through the
+// "API" service binding declared in ../wrangler.toml.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "geo-cup-api",
+  "main": "../src/worker/index.ts",
+  "compatibility_date": "2026-11-20",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "durable_objects": {
+    "bindings": [{ "name": "TOURNAMENTS", "class_name": "TournamentDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TournamentDO"] }]
+}
