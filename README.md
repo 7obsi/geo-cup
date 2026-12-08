@@ -2,7 +2,7 @@
 
 Real-time tournament planner for GeoGuessr evenings. Players join from their phones by QR code or link with just a name. The admin picks a style, adjusts the settings, starts, and enters results. Every screen updates live.
 
-Styles: **groups → knockout**, **single elimination**, **double elimination**, **round robin** and **Swiss**.
+Styles: **groups → knockout**, **single elimination**, **double elimination**, **round robin**, **round robin → knockout** and **Swiss**.
 
 ## How it works
 
@@ -80,4 +80,8 @@ These open points from the spec were decided as follows:
 - **Tiebreaks:** wins, then head-to-head (re-applied within the tied players), then total GeoGuessr points, then a coin flip the admin triggers on the plan page.
 - **Swiss:** the number of rounds is `ceil(log2 n)` (2–9) unless set. Pairings avoid rematches when any rematch-free pairing exists. The bye counts as a win. The optional top cut adds a 4-player playoff.
 - **Double elimination:** the grand-final reset is played only if the losers-bracket winner wins the first grand final.
+- **Round robin → knockout:**
+  - Everyone plays everyone (once or twice), then the top 2–16 of the table (default 4) play a single-elimination bracket. There's an optional third-place match.
+  - The bracket is seeded by finishing position, so 1st and 2nd can only meet in the final. If the number of qualifiers isn't a power of two, the top places get byes.
+  - A coin flip is only asked for when a tie decides who qualifies or how they are seeded.
 - **Join link:** built from the address the admin page was opened with, so it works on `pages.dev`, a custom domain or a LAN address.

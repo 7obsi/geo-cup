@@ -5,6 +5,7 @@ export const STYLE_INFO: Record<Style, { title: string; desc: string }> = {
   single: { title: 'Single elimination', desc: 'Lose once and you are out. Fastest.' },
   double: { title: 'Double elimination', desc: 'Two losses to go out. Winners and losers brackets.' },
   rr: { title: 'Round robin', desc: 'Everyone plays everyone. Most games, fairest table.' },
+  rrko: { title: 'Round robin → knockout', desc: 'Everyone plays everyone, then the top of the table plays a bracket.' },
   swiss: { title: 'Swiss', desc: 'Fixed rounds, paired against similar records.' },
 };
 
@@ -20,9 +21,13 @@ export function defaultSettings(): StyleSettings {
     single: { seeding: 'random', thirdPlace: false },
     double: { seeding: 'random', reset: true },
     rr: { legs: 1 },
+    rrko: { legs: 1, advance: 4, thirdPlace: false },
     swiss: { rounds: null, topCut: false },
   };
 }
+
+/** Largest knockout after a round robin. */
+export const MAX_KNOCKOUT = 16;
 
 export function defaultMatchSettings(): MatchSettings {
   return { map: 'World', rounds: 5, rules: 'move' };
@@ -73,6 +78,11 @@ export function autoSwissRounds(n: number): number {
   return clamp(log2ceil(n), 2, 9);
 }
 
+/** Upper bound for "Players in the knockout" after a round robin of n players. */
+export function maxKnockout(n: number): number {
+  return clamp(n, 2, MAX_KNOCKOUT);
+}
+
 /** Upper bound for "Advance per group" with n players: never more than the smallest group. */
 export function maxAdvance(groupSize: number, n: number): number {
   const { sizes } = groupLayout(Math.max(n, 2), clamp(groupSize, 3, 8));
@@ -85,6 +95,8 @@ export function maxAdvance(groupSize: number, n: number): number {
  */
 export function effectiveSettings(s: StyleSettings, n: number): StyleSettings {
   const groupSize = clamp(Math.round(s.groups.groupSize), 3, 8);
+  // Tournaments saved before this style existed have no settings for it.
+  const rrko = s.rrko ?? defaultSettings().rrko;
   return {
     groups: {
       groupSize,
@@ -94,6 +106,11 @@ export function effectiveSettings(s: StyleSettings, n: number): StyleSettings {
     single: { seeding: s.single.seeding === 'order' ? 'order' : 'random', thirdPlace: !!s.single.thirdPlace },
     double: { seeding: s.double.seeding === 'order' ? 'order' : 'random', reset: !!s.double.reset },
     rr: { legs: clamp(Math.round(s.rr.legs), 1, 2) },
+    rrko: {
+      legs: clamp(Math.round(rrko.legs), 1, 2),
+      advance: clamp(Math.round(rrko.advance), 2, maxKnockout(n)),
+      thirdPlace: !!rrko.thirdPlace,
+    },
     swiss: {
       rounds: s.swiss.rounds == null ? autoSwissRounds(n) : clamp(Math.round(s.swiss.rounds), 2, 9),
       topCut: !!s.swiss.topCut,
@@ -169,6 +186,16 @@ export function summarize(style: Style, raw: StyleSettings, n: number): Summary 
         matches: (legs * n * (n - 1)) / 2,
         rounds: legs * (n % 2 === 0 ? n - 1 : n),
         text: `${n} players → everyone plays everyone${legs === 2 ? ' twice' : ''} → winner tops the table.`,
+      };
+    }
+    case 'rrko': {
+      const { legs, advance: q, thirdPlace } = s.rrko;
+      const size = nextPow2(q);
+      const third = thirdPlace && q >= 4 ? 1 : 0;
+      return {
+        matches: (legs * n * (n - 1)) / 2 + q - 1 + third,
+        rounds: legs * (n % 2 === 0 ? n - 1 : n) + log2ceil(q),
+        text: `${n} players → everyone plays everyone${legs === 2 ? ' twice' : ''} → top ${q} → ${q}-player knockout${size > q ? ` (${plural(size - q, 'bye')})` : ''}.`,
       };
     }
     case 'swiss': {

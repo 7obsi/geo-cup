@@ -140,6 +140,8 @@ export interface TournamentView {
   pendingRounds: number[];
   /** Overall table for round robin and Swiss. */
   table: Standings | null;
+  /** How many places of the overall table go on to a knockout or playoff. */
+  tableCut: number | null;
   championId: string | null;
   finished: boolean;
   /** Earliest schedule round that still has a match to play. */
@@ -273,7 +275,11 @@ class Builder {
       case 'group':
         return this.positionSide(this.groupStandings.get(src.g), src.pos, `${ordinal(src.pos)} Group ${src.g}`);
       case 'rank':
-        return this.positionSide(this.rankTables.get(src.ctx), src.pos, `Swiss #${src.pos}`);
+        return this.positionSide(
+          this.rankTables.get(src.ctx),
+          src.pos,
+          src.ctx === 'swiss' ? `Swiss #${src.pos}` : `${ordinal(src.pos)} in table`,
+        );
     }
   }
 
@@ -683,11 +689,12 @@ function buildDouble(b: Builder, v: TournamentView) {
   v.championId = champion;
 }
 
-function buildRoundRobin(b: Builder, v: TournamentView, flips: EngineInput['coinFlips']) {
+/** Everyone plays everyone `legs` times. The table (context "rr") can feed a knockout. */
+function playRoundRobin(b: Builder, v: TournamentView, flips: EngineInput['coinFlips'], legs: number): Standings {
   const schedule = circleRounds(v.seeded);
   const per = schedule.length;
   const all: string[] = [];
-  for (let leg = 0; leg < v.settings.rr.legs; leg++) {
+  for (let leg = 0; leg < legs; leg++) {
     schedule.forEach((r, ri) => {
       const rn = leg * per + ri + 1;
       const matchIds = r.pairs.map(([x, y], si) => {
@@ -711,11 +718,44 @@ function buildRoundRobin(b: Builder, v: TournamentView, flips: EngineInput['coin
   }
   const table = computeStandings('rr', v.seeded, all.map((id) => b.byId[id]), flips.rr, false);
   v.table = table;
+  b.rankTables.set('rr', table);
+  b.rankFeeders.set('rr', all);
+  return table;
+}
+
+function buildRoundRobin(b: Builder, v: TournamentView, flips: EngineInput['coinFlips']) {
+  const table = playRoundRobin(b, v, flips, v.settings.rr.legs);
   if (table.complete) {
     for (const c of table.unresolved) v.ties.push({ ctx: 'rr', title: 'Round robin table', playerIds: c });
     const top = table.rows[0];
     v.championId = top && !top.tied ? top.playerId : null;
   }
+}
+
+/** Round robin, then the top of the table plays a knockout seeded by finishing position. */
+function buildRoundRobinKnockout(b: Builder, v: TournamentView, flips: EngineInput['coinFlips']) {
+  const { legs, advance: q, thirdPlace } = v.settings.rrko;
+  const table = playRoundRobin(b, v, flips, legs);
+  v.tableCut = q;
+  if (table.complete) {
+    // Only ties that decide who qualifies, or where they are seeded, need the admin's coin flip.
+    const posOf = new Map(table.rows.map((r) => [r.playerId, r.pos]));
+    for (const c of table.unresolved) {
+      if (c.some((id) => posOf.get(id)! <= q)) v.ties.push({ ctx: 'rr', title: 'Round robin table', playerIds: c });
+    }
+  }
+  const entrants = Array.from({ length: q }, (_, i): Source => ({ t: 'rank', ctx: 'rr', pos: i + 1 }));
+  const br = buildBracket(b, entrants, { prefix: 'K', stage: 'ko', timeOffset: v.rounds.length, thirdPlace });
+  const byes = nextPow2(q) - q;
+  v.brackets.push({
+    key: 'ko',
+    title: 'Knockout',
+    note: `Top ${q} of the table, seeded by finishing position${byes ? ` · ${byes} bye${byes === 1 ? '' : 's'} for the top places` : ''}`,
+    columns: br.columns,
+    champion: true,
+  });
+  v.brackets.push(...thirdPlaceBracket(br.thirdId));
+  v.championId = winnerOf(b.byId[br.finalId]);
 }
 
 function buildSwiss(b: Builder, v: TournamentView, flips: EngineInput['coinFlips']) {
@@ -775,6 +815,7 @@ function buildSwiss(b: Builder, v: TournamentView, flips: EngineInput['coinFlips
   }
 
   if (v.settings.swiss.topCut && v.n >= 4) {
+    v.tableCut = 4;
     const rank = (pos: number): Source => ({ t: 'rank', ctx: 'swiss', pos });
     const base = { stage: 'playoff' as const, roundTitle: 'Playoff' };
     const sf1 = b.add({ ...base, id: 'PO-SF1', round: 1, slot: 1, time: totalRounds + 1, label: 'Playoff SF1', roundTitle: 'Playoff semi-final', a: rank(1), b: rank(4) });
@@ -816,6 +857,7 @@ export function computeView(input: EngineInput, style: Style = input.style): Tou
     rounds: [],
     pendingRounds: [],
     table: null,
+    tableCut: null,
     championId: null,
     finished: false,
     currentTime: null,
@@ -827,6 +869,7 @@ export function computeView(input: EngineInput, style: Style = input.style): Tou
     else if (style === 'single') buildSingle(b, v);
     else if (style === 'double') buildDouble(b, v);
     else if (style === 'rr') buildRoundRobin(b, v, flips);
+    else if (style === 'rrko') buildRoundRobinKnockout(b, v, flips);
     else buildSwiss(b, v, flips);
   }
   b.computeLocks();
@@ -864,6 +907,15 @@ export function describePlan(v: TournamentView): string {
       return `Nobody is out until their second loss. Winners and losers brackets meet in a grand final. Up to ${matches} matches.`;
     case 'rr':
       return `Everyone plays everyone${v.settings.rr.legs === 2 ? ' twice' : ' once'}: ${rounds} rounds, ${matches} matches. The table decides the winner; head-to-head breaks ties.`;
+    case 'rrko': {
+      const { legs, advance: q } = v.settings.rrko;
+      const byes = nextPow2(q) - q;
+      const ko =
+        q === 2
+          ? 'Then the top 2 of the table play the final.'
+          : `Then the top ${q} of the table play a knockout seeded by finishing position${byes ? `, the top ${byes} with a bye` : ''}; 1st and 2nd can only meet in the final.`;
+      return `Everyone plays everyone${legs === 2 ? ' twice' : ' once'} over ${v.rounds.length} round${v.rounds.length === 1 ? '' : 's'}. ${ko} ${matches} matches in total.`;
+    }
     case 'swiss': {
       const r = v.settings.swiss.rounds!;
       const cut = v.settings.swiss.topCut && v.n >= 4;

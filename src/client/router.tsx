@@ -2,7 +2,7 @@
 
 import { lazy, Suspense, useEffect, useState, type AnchorHTMLAttributes, type MouseEvent, type ReactElement } from 'react';
 import PlayerPage from './pages/PlayerPage';
-import { Loading, NotFoundPage } from './components/ui';
+import { Credit, Loading, NotFoundPage } from './components/ui';
 
 // Only the player's join page is in the main bundle; everything else loads on demand.
 const Home = lazy(() => import('./pages/Home'));
@@ -58,5 +58,10 @@ export function App() {
       }
     }
   }
-  return <Suspense fallback={<Loading />}>{page}</Suspense>;
+  return (
+    <>
+      <Suspense fallback={<Loading />}>{page}</Suspense>
+      <Credit />
+    </>
+  );
 }

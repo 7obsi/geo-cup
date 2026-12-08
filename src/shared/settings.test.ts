@@ -46,6 +46,18 @@ describe('summary numbers (spec section 2)', () => {
     expect(nums('rr', s((x) => (x.rr.legs = 2)), 16)).toEqual({ matches: 240, rounds: 30 });
   });
 
+  it('round robin → knockout', () => {
+    // 8 players: 28 round-robin matches over 7 rounds, then 3 knockout matches over 2 rounds.
+    expect(nums('rrko', s(), 8)).toEqual({ matches: 31, rounds: 9 });
+    // Top 6 with a third-place match: 21 + 5 + 1 matches; 7 + 3 rounds.
+    expect(nums('rrko', s((x) => Object.assign(x.rrko, { advance: 6, thirdPlace: true })), 7)).toEqual({ matches: 27, rounds: 10 });
+    // Double round robin into a final: 2·10 + 1 matches; 2·5 + 1 rounds.
+    expect(nums('rrko', s((x) => Object.assign(x.rrko, { legs: 2, advance: 2 })), 5)).toEqual({ matches: 21, rounds: 11 });
+    expect(summarize('rrko', s((x) => (x.rrko.advance = 6)), 10).text).toBe(
+      '10 players → everyone plays everyone → top 6 → 6-player knockout (2 byes).',
+    );
+  });
+
   it('swiss', () => {
     expect(nums('swiss', s(), 16)).toEqual({ matches: 32, rounds: 4 });
     expect(nums('swiss', s(), 7)).toEqual({ matches: 9, rounds: 3 });
@@ -79,5 +91,18 @@ describe('effective settings', () => {
     expect(e.groups.groupSize).toBe(8);
     expect(e.rr.legs).toBe(2);
     expect(e.swiss.rounds).toBe(2);
+  });
+
+  it('keeps the knockout after a round robin between 2 and min(players, 16)', () => {
+    const x = s((v) => (v.rrko.advance = 40));
+    expect(effectiveSettings(x, 3).rrko.advance).toBe(3);
+    expect(effectiveSettings(x, 30).rrko.advance).toBe(16);
+    expect(effectiveSettings(s((v) => (v.rrko.advance = 1)), 10).rrko.advance).toBe(2);
+  });
+
+  it('fills in defaults for tournaments saved before round robin → knockout existed', () => {
+    const old = defaultSettings() as Partial<StyleSettings>;
+    delete old.rrko;
+    expect(effectiveSettings(old as StyleSettings, 8).rrko).toEqual({ legs: 1, advance: 4, thirdPlace: false });
   });
 });

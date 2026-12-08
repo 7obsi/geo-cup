@@ -196,6 +196,24 @@ describe('TournamentService', () => {
     expect(computeView(flipped.body.snapshot).championId).not.toBeNull();
   });
 
+  it('accepts round robin → knockout settings, clamped', async () => {
+    const res = await api.call('PATCH', 'admin/config', { style: 'rrko', settings: { rrko: { legs: 2, advance: 99, thirdPlace: true } } }, admin);
+    expect(res.status).toBe(200);
+    expect(res.body.snapshot.style).toBe('rrko');
+    expect(res.body.snapshot.settings.rrko).toEqual({ legs: 2, advance: 16, thirdPlace: true });
+    const bad = await api.call('PATCH', 'admin/config', { settings: { rrko: { advance: 'lots', legs: 0 } } }, admin);
+    expect(bad.body.snapshot.settings.rrko).toEqual({ legs: 1, advance: 16, thirdPlace: true });
+  });
+
+  it('gives tournaments saved before a style existed that style’s defaults', async () => {
+    const stored = (await kv.get<{ settings: Record<string, unknown> }>('t'))!;
+    delete stored.settings.rrko;
+    await kv.put({ t: stored });
+    const reloaded = new TournamentService(kv);
+    await reloaded.load();
+    expect(reloaded.snapshot().settings.rrko).toEqual({ legs: 1, advance: 4, thirdPlace: false });
+  });
+
   it('persists everything and reloads it', async () => {
     await join('Ava');
     await join('Ben');

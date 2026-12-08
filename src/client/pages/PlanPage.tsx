@@ -71,6 +71,9 @@ function Plan({ s, api, accept, connected, me }: { s: Snapshot; api: AdminApi | 
   const joinOrder = seedingFor(s.style, s.settings) === 'order';
   const groupRounds = Math.max(0, ...v.groups.map((g) => g.rounds.length));
   const perRound = Math.floor(v.n / 2);
+  // Round robin → knockout reads top to bottom: table, schedule, then the bracket.
+  const knockoutLast = v.style === 'rrko';
+  const brackets = v.brackets.map((b) => <BracketBoard key={b.key} v={v} b={b} onOpen={onOpen} me={meInPlan} />);
 
   return (
     <div>
@@ -189,11 +192,9 @@ function Plan({ s, api, accept, connected, me }: { s: Snapshot; api: AdminApi | 
           </section>
         )}
 
-        {v.brackets.map((b) => (
-          <BracketBoard key={b.key} v={v} b={b} onOpen={onOpen} me={meInPlan} />
-        ))}
+        {!knockoutLast && brackets}
 
-        {(v.style === 'rr' || v.style === 'swiss') && v.table && v.n >= 2 && (
+        {v.table && v.n >= 2 && (
           <>
             <section className="plan-section" aria-labelledby="table-title">
               <div className="section-head">
@@ -201,22 +202,24 @@ function Plan({ s, api, accept, connected, me }: { s: Snapshot; api: AdminApi | 
                 <span className="note">Wins → head-to-head → total GeoGuessr points → coin flip</span>
               </div>
               <div className="table-card">
-                <StandingsTable v={v} st={v.table} me={meInPlan} caption="Standings" />
+                <StandingsTable v={v} st={v.table} me={meInPlan} advance={v.tableCut ?? undefined} caption="Standings" />
               </div>
             </section>
             <section className="plan-section" aria-labelledby="rounds-title">
               <div className="section-head">
-                <h2 id="rounds-title">{v.style === 'rr' ? `Schedule · ${v.rounds.length} rounds` : 'Swiss rounds'}</h2>
+                <h2 id="rounds-title">{v.style === 'swiss' ? 'Swiss rounds' : `Schedule · ${v.rounds.length} rounds`}</h2>
                 <span className="note">
-                  {v.style === 'rr'
-                    ? `${perRound} matches per round · ${v.n % 2 ? 'one player rests each round' : 'everyone plays every round'}`
-                    : 'Round 1 by seed; later rounds pair players with the same record'}
+                  {v.style === 'swiss'
+                    ? 'Round 1 by seed; later rounds pair players with the same record'
+                    : `${perRound} matches per round · ${v.n % 2 ? 'one player rests each round' : 'everyone plays every round'}`}
                 </span>
               </div>
               <RoundsGrid v={v} rounds={v.rounds} onOpen={onOpen} me={meInPlan} />
             </section>
           </>
         )}
+
+        {knockoutLast && brackets}
       </main>
 
       {openMatch && api && (

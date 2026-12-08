@@ -262,6 +262,20 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
+/** Footer credit on every page. Opens in a new tab so nobody leaves a running tournament. */
+export function Credit() {
+  return (
+    <footer className="credit">
+      <span>
+        Made by{' '}
+        <a href="https://7obsi.at" target="_blank" rel="noopener noreferrer">
+          7obsi
+        </a>
+      </span>
+    </footer>
+  );
+}
+
 export function Loading() {
   return (
     <main className="phone" aria-busy="true">

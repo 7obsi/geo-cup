@@ -8,6 +8,8 @@ import {
   effectiveSettings,
   groupLayout,
   maxAdvance,
+  maxKnockout,
+  nextPow2,
   RULES_LABEL,
   STYLE_INFO,
   summarize,
@@ -197,6 +199,39 @@ function Lobby({ s, api, token, accept, connected }: { s: Snapshot; api: AdminAp
         disabled={locked}
         onChange={(legs) => patch('rr', { legs })}
       />
+    );
+  } else if (style === 'rrko') {
+    const q = eff.rrko.advance;
+    const byes = nextPow2(q) - q;
+    controls = (
+      <>
+        <Stepper
+          label="Times each pair meets"
+          hint={eff.rrko.legs === 1 ? 'Single round robin' : 'Double round robin'}
+          value={eff.rrko.legs}
+          min={1}
+          max={2}
+          disabled={locked}
+          onChange={(legs) => patch('rrko', { legs })}
+        />
+        <Stepper
+          label="Players in the knockout"
+          hint={`Top ${q} of the table${byes ? ` · ${byes} bye${byes === 1 ? '' : 's'} for the top places` : ''}`}
+          value={q}
+          min={2}
+          max={maxKnockout(n)}
+          disabled={locked}
+          onChange={(advance) => patch('rrko', { advance })}
+        />
+        <Toggle
+          label="Third-place match"
+          hint={q >= 4 ? 'Losing semi-finalists play off' : 'Needs at least 4 in the knockout'}
+          options={yesNo}
+          value={eff.rrko.thirdPlace ? 'yes' : 'no'}
+          disabled={locked}
+          onChange={(x) => patch('rrko', { thirdPlace: x === 'yes' })}
+        />
+      </>
     );
   } else {
     controls = (

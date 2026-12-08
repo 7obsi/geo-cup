@@ -77,6 +77,9 @@ const variants: { style: Style; label: string; settings: StyleSettings }[] = [
   { style: 'double', label: 'double no reset', settings: withSettings((s) => (s.double.reset = false)) },
   { style: 'rr', label: 'round robin', settings: defaultSettings() },
   { style: 'rr', label: 'double round robin', settings: withSettings((s) => (s.rr.legs = 2)) },
+  { style: 'rrko', label: 'rr → top 4', settings: defaultSettings() },
+  { style: 'rrko', label: 'rr → top 6 + third', settings: withSettings((s) => Object.assign(s.rrko, { advance: 6, thirdPlace: true })) },
+  { style: 'rrko', label: 'double rr → final', settings: withSettings((s) => Object.assign(s.rrko, { legs: 2, advance: 2 })) },
   { style: 'swiss', label: 'swiss auto', settings: defaultSettings() },
   { style: 'swiss', label: 'swiss 7 + top cut', settings: withSettings((s) => Object.assign(s.swiss, { rounds: 7, topCut: true })) },
 ];
@@ -85,7 +88,7 @@ describe('every style produces a valid, finishable plan for 2–64 players', () 
   for (const variant of variants) {
     it(variant.label, () => {
       for (let n = 2; n <= 64; n++) {
-        if (variant.style === 'rr' && n > 40 && n % 7) continue; // keep the big round robins quick
+        if ((variant.style === 'rr' || variant.style === 'rrko') && n > 40 && n % 7) continue; // keep the big round robins quick
         const { view } = simulate(variant.style, variant.settings, n, n * 31 + variant.label.length);
         const ctx = `${variant.label}, n=${n}`;
         expect(view.finished, ctx).toBe(true);
@@ -309,6 +312,83 @@ describe('groups → knockout', () => {
     expect(first.sideA).toEqual({ kind: 'tbd', text: '1st Group A' });
     expect(first.sideB.kind).toBe('tbd');
     expect(v.byId['K2-1'].sideA).toEqual({ kind: 'tbd', text: 'Winner QF1' });
+  });
+});
+
+describe('round robin → knockout', () => {
+  const rrko = (patch: Partial<StyleSettings['rrko']> = {}) => withSettings((s) => Object.assign(s.rrko, patch));
+  /** Plays the whole round robin; `beats(a, b)` says whether a wins. All scores are 0. */
+  const playTable = (n: number, settings: StyleSettings, beats: (a: string, b: string) => boolean) => {
+    const v = computeView({ style: 'rrko', settings, players: players(n), results: {}, coinFlips: {} });
+    const results: Record<string, ResultRecord> = {};
+    for (const m of v.matches.filter((x) => x.stage === 'rr')) {
+      const a = pid(m, 'A');
+      const b = pid(m, 'B');
+      results[m.id] = { pa: a, pb: b, winnerId: beats(a, b) ? a : b, scoreA: 0, scoreB: 0 };
+    }
+    return { results, view: computeView({ style: 'rrko', settings, players: players(n), results, coinFlips: {} }) };
+  };
+  const num = (id: string) => Number(id.slice(1));
+  const lowerNumberWins = (a: string, b: string) => num(a) < num(b);
+
+  it('shows table placeholders until everyone has played everyone', () => {
+    const v = computeView({ style: 'rrko', settings: rrko(), players: players(6), results: {}, coinFlips: {} });
+    expect(v.rounds).toHaveLength(5);
+    expect(v.table!.rows).toHaveLength(6);
+    expect(v.byId['K1-1'].sideA).toEqual({ kind: 'tbd', text: '1st in table' });
+    expect(v.byId['K1-1'].sideB).toEqual({ kind: 'tbd', text: '4th in table' });
+    expect(v.byId['K1-2'].sideA).toEqual({ kind: 'tbd', text: '2nd in table' });
+    expect(v.byId['K1-2'].sideB).toEqual({ kind: 'tbd', text: '3rd in table' });
+    expect(v.byId['K1-1'].time).toBe(6); // after the 5 round-robin rounds
+    expect(v.tableCut).toBe(4);
+  });
+
+  it('seeds the knockout 1 v 4 and 2 v 3 from the final table', () => {
+    // p1 beats everyone, p2 everyone but p1, … → table p1..p6.
+    const { view } = playTable(6, rrko(), lowerNumberWins);
+    expect(view.table!.rows.map((r) => r.playerId)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6']);
+    expect([pid(view.byId['K1-1'], 'A'), pid(view.byId['K1-1'], 'B')]).toEqual(['p1', 'p4']);
+    expect([pid(view.byId['K1-2'], 'A'), pid(view.byId['K1-2'], 'B')]).toEqual(['p2', 'p3']);
+    expect(view.byId['K2-1'].sideA).toEqual({ kind: 'tbd', text: 'Winner SF1' });
+    expect(view.ties).toEqual([]);
+  });
+
+  it('gives the top places byes when the knockout is not a power of two', () => {
+    const { view } = playTable(8, rrko({ advance: 6 }), lowerNumberWins);
+    const qf = view.brackets[0].columns[0].matchIds.map((id) => view.byId[id]);
+    const walkovers = qf.filter((m) => m.state === 'walkover').map((m) => m.winnerId);
+    expect(walkovers.sort()).toEqual(['p1', 'p2']);
+    const real = qf.filter((m) => m.state === 'ready').map((m) => [pid(m, 'A'), pid(m, 'B')].sort().join(' v '));
+    expect(real.sort()).toEqual(['p3 v p6', 'p4 v p5']);
+    expect(view.brackets[0].note).toContain('2 byes');
+  });
+
+  it('asks for a coin flip only when a tie decides who qualifies or where', () => {
+    // p1 and p2 clear at the top; p3, p4, p5 beat each other in a circle and are level on everything.
+    const circle: Record<string, string> = { p3: 'p4', p4: 'p5', p5: 'p3' };
+    const beats = (a: string, b: string) => (circle[a] ? circle[a] === b : lowerNumberWins(a, b)) || (!circle[a] && !!circle[b]);
+    const below = playTable(5, rrko({ advance: 2 }), beats).view;
+    expect(below.table!.unresolved).toHaveLength(1);
+    expect(below.ties).toEqual([]); // 3rd–5th doesn't matter for a top-2 final
+    expect([pid(below.byId['K1-1'], 'A'), pid(below.byId['K1-1'], 'B')]).toEqual(['p1', 'p2']);
+
+    const across = playTable(5, rrko({ advance: 3 }), beats).view;
+    expect(across.ties).toHaveLength(1);
+    expect(across.ties[0].playerIds.sort()).toEqual(['p3', 'p4', 'p5']);
+    expect(across.byId['K1-2'].sideB).toEqual({ kind: 'tbd', text: '3rd in table' });
+  });
+
+  it('tells players below the cut they are out, and locks the table once the knockout starts', () => {
+    const { results, view } = playTable(6, rrko(), lowerNumberWins);
+    expect(playerSituation(view, 'p5')).toMatchObject({ kind: 'out' });
+    expect((playerSituation(view, 'p5') as { text: string }).text).toContain('the top 4 play the knockout');
+    expect(playerSituation(view, 'p4')).toMatchObject({ kind: 'play' });
+    expect(view.matches.filter((m) => m.stage === 'rr').every((m) => !m.locked)).toBe(true);
+
+    const sf = view.byId['K1-1'];
+    results[sf.id] = { pa: pid(sf, 'A'), pb: pid(sf, 'B'), winnerId: pid(sf, 'A') };
+    const after = computeView({ style: 'rrko', settings: rrko(), players: players(6), results, coinFlips: {} });
+    expect(after.matches.filter((m) => m.stage === 'rr').every((m) => m.locked)).toBe(true);
   });
 });
 

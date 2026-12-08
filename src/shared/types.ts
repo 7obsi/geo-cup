@@ -1,8 +1,9 @@
 // Shared data shapes. The Worker stores and sends a Snapshot; every view
 // (lobby summary, plan, player view) is derived from it with the engine.
 
-export type Style = 'groups' | 'single' | 'double' | 'rr' | 'swiss';
-export const STYLES: readonly Style[] = ['groups', 'single', 'double', 'rr', 'swiss'];
+/** rrko: everyone plays everyone, then the top of the table plays a knockout. */
+export type Style = 'groups' | 'single' | 'double' | 'rr' | 'rrko' | 'swiss';
+export const STYLES: readonly Style[] = ['groups', 'single', 'double', 'rr', 'rrko', 'swiss'];
 
 export type Seeding = 'random' | 'order';
 export type MoveRules = 'move' | 'nomove' | 'nmpz';
@@ -13,6 +14,8 @@ export interface StyleSettings {
   single: { seeding: Seeding; thirdPlace: boolean };
   double: { seeding: Seeding; reset: boolean };
   rr: { legs: number };
+  /** advance: how many of the table go into the knockout (2–16). */
+  rrko: { legs: number; advance: number; thirdPlace: boolean };
   /** rounds: null means "auto" = ceil(log2 n), clamped to 2–9. */
   swiss: { rounds: number | null; topCut: boolean };
 }

@@ -71,7 +71,7 @@ export function standingFor(v: TournamentView, pid: string): { row: StandingRow;
     if (row) return { row, title: `Group ${g.letter}`, advance: g.advance };
   }
   const row = v.table?.rows.find((r) => r.playerId === pid);
-  return row ? { row, title: v.style === 'rr' ? 'Table' : 'Swiss table' } : null;
+  return row ? { row, title: v.style === 'swiss' ? 'Swiss table' : 'Table', advance: v.tableCut ?? undefined } : null;
 }
 
 export type Situation =
@@ -118,6 +118,18 @@ export function playerSituation(v: TournamentView, pid: string): Situation {
       return { kind: 'out', text: `You finished ${ordinal(standing.row.pos)} in ${standing.title}. Thanks for playing!` };
     }
   }
+  if (v.style === 'rrko' && v.table?.complete && standing?.advance) {
+    // Out if the player (and anyone level with them) finished below the cut.
+    const posOf = new Map(v.table.rows.map((r) => [r.playerId, r.pos]));
+    const level = v.table.unresolved.find((c) => c.includes(pid)) ?? [pid];
+    const best = Math.min(...level.map((id) => posOf.get(id)!));
+    if (best > standing.advance) {
+      return {
+        kind: 'out',
+        text: `You finished ${ordinal(best)}${level.length > 1 ? ' (tied)' : ''} in the table; the top ${standing.advance} play the ${standing.advance === 2 ? 'final' : 'knockout'}. Thanks for playing!`,
+      };
+    }
+  }
   if ((v.style === 'rr' || v.style === 'swiss') && v.table?.complete && standing) {
     const cut = v.style === 'swiss' && v.settings.swiss.topCut && v.n >= 4;
     if (!cut || (!standing.row.tied && standing.row.pos > 4)) {
@@ -139,5 +151,9 @@ export function playerSituation(v: TournamentView, pid: string): Situation {
     return { kind: 'wait', text: `Round ${r} pairings appear when round ${r - 1} finishes.` };
   }
   if (v.style === 'groups') return { kind: 'wait', text: 'Your group games are done. Waiting for the group stage to finish.' };
+  if (v.style === 'rrko' && !v.table?.complete) {
+    return { kind: 'wait', text: 'Your round-robin games are done. The knockout starts when the table is complete.' };
+  }
+  if (v.style === 'rrko' && v.ties.length) return { kind: 'wait', text: 'The admin is breaking a tie in the table. Your knockout match follows.' };
   return { kind: 'wait', text: 'Waiting for the other matches.' };
 }

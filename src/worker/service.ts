@@ -2,7 +2,7 @@
 // can be unit-tested in Node. The Durable Object feeds it requests and storage.
 
 import { computeView } from '../shared/engine';
-import { clamp, defaultMatchSettings, defaultSettings, seedingFor } from '../shared/settings';
+import { clamp, defaultMatchSettings, defaultSettings, MAX_KNOCKOUT, seedingFor } from '../shared/settings';
 import { shuffle } from '../shared/seeding';
 import {
   MAX_PLAYERS,
@@ -82,7 +82,7 @@ const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInt
 function mergeSettings(cur: StyleSettings, patch: unknown): StyleSettings {
   const next: StyleSettings = structuredClone(cur);
   if (!isObj(patch)) return next;
-  const { groups, single, double, rr, swiss } = patch;
+  const { groups, single, double, rr, rrko, swiss } = patch;
   if (isObj(groups)) {
     if (isInt(groups.groupSize)) next.groups.groupSize = clamp(groups.groupSize, 3, 8);
     if (isInt(groups.advance)) next.groups.advance = clamp(groups.advance, 1, 4);
@@ -97,6 +97,11 @@ function mergeSettings(cur: StyleSettings, patch: unknown): StyleSettings {
     if (typeof double.reset === 'boolean') next.double.reset = double.reset;
   }
   if (isObj(rr) && isInt(rr.legs)) next.rr.legs = clamp(rr.legs, 1, 2);
+  if (isObj(rrko)) {
+    if (isInt(rrko.legs)) next.rrko.legs = clamp(rrko.legs, 1, 2);
+    if (isInt(rrko.advance)) next.rrko.advance = clamp(rrko.advance, 2, MAX_KNOCKOUT);
+    if (typeof rrko.thirdPlace === 'boolean') next.rrko.thirdPlace = rrko.thirdPlace;
+  }
   if (isObj(swiss)) {
     if (swiss.rounds === null) next.swiss.rounds = null;
     else if (isInt(swiss.rounds)) next.swiss.rounds = clamp(swiss.rounds, 2, 9);
@@ -141,6 +146,8 @@ export class TournamentService {
 
   async load(): Promise<void> {
     this.t = (await this.kv.get<StoredTournament>('t')) ?? null;
+    // Tournaments saved before a style existed get that style's defaults.
+    if (this.t) this.t.settings = { ...defaultSettings(), ...this.t.settings };
     this.players = new Map([...(await this.kv.list<StoredPlayer>('p:')).values()].map((p) => [p.id, p]));
     this.results = new Map(
       [...(await this.kv.list<ResultRecord>('r:')).entries()].map(([k, r]) => [k.slice(2), r]),

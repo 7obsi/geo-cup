@@ -292,11 +292,17 @@ function MyView({ snapshot, me, ident, accept }: { snapshot: Snapshot; me: Playe
         <section className="card" aria-labelledby="table-title">
           <div className="card__head">
             <h2 id="table-title" style={{ fontSize: 18 }}>
-              {v.style === 'rr' ? 'Table' : 'Swiss table'}
+              {v.style === 'swiss' ? 'Swiss table' : 'Table'}
             </h2>
-            {standing && <span className="hint">You are {standing.row.pos}{standing.row.tied ? '=' : ''} of {v.n}</span>}
+            {standing && (
+              <span className="hint">
+                You are {standing.row.pos}
+                {standing.row.tied ? '=' : ''} of {v.n}
+                {v.tableCut ? ` · top ${v.tableCut} play the ${v.style === 'swiss' ? 'playoff' : v.tableCut === 2 ? 'final' : 'knockout'}` : ''}
+              </span>
+            )}
           </div>
-          <StandingsTable v={v} st={v.table} me={me.id} caption="Standings" />
+          <StandingsTable v={v} st={v.table} me={me.id} advance={v.tableCut ?? undefined} caption="Standings" />
         </section>
       )}
 
